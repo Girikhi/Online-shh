@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>WebSSH Client - Browser SSH Terminal</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Segoe UI', 'Fira Code', monospace;
+            margin: 0;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: #0d1117;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            padding: 20px 30px;
+            border-bottom: 1px solid #2d3561;
+        }
+
+        .header h1 {
+            margin: 0;
+            color: #fff;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header h1 i {
+            color: #00d4ff;
+        }
+
+        .controls {
+            padding: 20px 30px;
+            background: #0a0e17;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            border-bottom: 1px solid #1e2a3a;
+        }
+
+        .input-group {
+            flex: 1;
+            min-width: 150px;
+        }
+
+        .input-group label {
+            display: block;
+            color: #8b9dc3;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+            letter-spacing: 1px;
+        }
+
+        .input-group input, .input-group select {
+            width: 100%;
+            background: #1a1f2e;
+            border: 1px solid #2d3e5f;
+            padding: 10px 12px;
+            border-radius: 8px;
+            color: #e2e8f0;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+
+        .input-group input:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 10px 25px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.2s, box-shadow 0.2s;
+            margin-top: 20px;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .disconnect-btn {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-left: auto;
+            padding: 0 15px;
+        }
+
+        .status-led {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ef4444;
+            animation: pulse 2s infinite;
+        }
+
+        .status-led.connected {
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+        }
+
+        .status-led.connecting {
+            background: #f59e0b;
+        }
+
+        .status-text {
+            color: #94a3b8;
+            font-size: 0.85rem;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .terminal-wrapper {
+            padding: 20px;
+            background: #03060c;
+            height: 500px;
+        }
+
+        #terminal {
+            height: 100%;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .info-bar {
+            background: #0a0e17;
+            padding: 10px 20px;
+            color: #6b7280;
+            font-size: 0.75rem;
+            text-align: center;
+            border-top: 1px solid #1e2a3a;
+        }
+
+        .info-bar a {
+            color: #00d4ff;
+            text-decoration: none;
+        }
+
+        @media (max-width: 768px) {
+            .controls {
+                flex-direction: column;
+            }
+            .status {
+                margin-left: 0;
+                justify-content: center;
+            }
+            button {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>
+            <i class="fas fa-terminal"></i>
+            WebSSH Client - Browser SSH Terminal
+        </h1>
+    </div>
+    
+    <div class="controls">
+        <div class="input-group">
+            <label><i class="fas fa-server"></i> Host</label>
+            <input type="text" id="host" placeholder="example.com" value="test.rebex.net">
+        </div>
+        
+        <div class="input-group">
+            <label><i class="fas fa-plug"></i> Port</label>
+            <input type="number" id="port" value="22">
+        </div>
+        
+        <div class="input-group">
+            <label><i class="fas fa-user"></i> Username</label>
+            <input type="text" id="username" placeholder="username" value="demo">
+        </div>
+        
+        <div class="input-group">
+            <label><i class="fas fa-key"></i> Password</label>
+            <input type="password" id="password" placeholder="password" value="password">
+        </div>
+        
+        <div class="input-group">
+            <label><i class="fas fa-globe"></i> Bridge Server</label>
+            <select id="bridgeSelect">
+                <option value="wss://sshrelay-6xr.pages.dev/ssh">Free Public Bridge (Recommended)</option>
+                <option value="ws://localhost:8888">Local Bridge (ws://localhost:8888)</option>
+                <option value="custom">Custom Bridge URL</option>
+            </select>
+            <input type="text" id="customBridge" placeholder="wss://your-bridge.com/ws" style="margin-top: 5px; display: none;">
+        </div>
+        
+        <button id="connectBtn"><i class="fas fa-plug"></i> Connect SSH</button>
+        <button id="disconnectBtn" class="disconnect-btn" disabled><i class="fas fa-power-off"></i> Disconnect</button>
+        
+        <div class="status">
+            <div class="status-led" id="statusLed"></div>
+            <div class="status-text" id="statusText">Disconnected</div>
+        </div>
+    </div>
+    
+    <div class="terminal-wrapper">
+        <div id="terminal"></div>
+    </div>
+    
+    <div class="info-bar">
+        <i class="fas fa-info-circle"></i> 
+        Works with any WebSocket-to-SSH bridge. Free public bridge provided by <strong>sshrelay-6xr.pages.dev</strong> for demo purposes.
+        For production, run your own bridge: <code>websocat --binary ws-listen:0.0.0.0:8888 ssh:user@host:22</code>
+        | <a href="#" id="clearTerminal"><i class="fas fa-eraser"></i> Clear Terminal</a>
+    </div>
+</div>
+
+<script>
+    let term = null;
+    let fitAddon = null;
+    let ws = null;
+    let isConnected = false;
+    let encoder = new TextEncoder();
+    let decoder = new TextDecoder();
+
+    // DOM elements
+    const hostInput = document.getElementById('host');
+    const portInput = document.getElementById('port');
+    const usernameInput = document.getElementById('username');
+    const passwordInput = document.getElementById('password');
+    const bridgeSelect = document.getElementById('bridgeSelect');
+    const customBridgeInput = document.getElementById('customBridge');
+    const connectBtn = document.getElementById('connectBtn');
+    const disconnectBtn = document.getElementById('disconnectBtn');
+    const statusLed = document.getElementById('statusLed');
+    const statusText = document.getElementById('statusText');
+    const clearBtn = document.getElementById('clearTerminal');
+
+    // Show/hide custom bridge input
+    bridgeSelect.addEventListener('change', () => {
+        customBridgeInput.style.display = bridgeSelect.value === 'custom' ? 'block' : 'none';
+    });
+
+    function updateStatus(status, message) {
+        statusLed.className = 'status-led';
+        if (status === 'connected') {
+            statusLed.classList.add('connected');
+            statusText.textContent = message || 'Connected';
+        } else if (status === 'connecting') {
+            statusLed.classList.add('connecting');
+            statusText.textContent = message || 'Connecting...';
+        } else {
+            statusText.textContent = message || 'Disconnected';
+        }
+    }
+
+    function getBridgeUrl() {
+        if (bridgeSelect.value === 'custom') {
+            return customBridgeInput.value.trim();
+        }
+        return bridgeSelect.value;
+    }
+
+    function writeToTerminal(text, color = '#e2e8f0') {
+        if (term) {
+            term.write(`\x1b[38;2;${hexToRgb(color)}m${text}\x1b[0m`);
+        }
+    }
+
+    function hexToRgb(hex) {
+        const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+        return result ? `${parseInt(result[1], 16)};${parseInt(result[2], 16)};${parseInt(result[3], 16)}` : '226;232;240';
+    }
+
+    function closeConnection() {
+        if (ws) {
+            if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                ws.close();
+            }
+            ws = null;
+        }
+        isConnected = false;
+        updateStatus('disconnected', 'Disconnected');
+        connectBtn.disabled = false;
+        disconnectBtn.disabled = true;
+        if (term) {
+            term.writeln('\r\n\x1b[33m[System] Connection closed.\x1b[0m');
+        }
+    }
+
+    function initTerminal() {
+        if (term) {
+            term.dispose();
+        }
+        
+        term = new Terminal({
+            cursorBlink: true,
+            fontSize: 14,
+            fontFamily: '"Fira Code", "Cascadia Code", monospace',
+            theme: {
+                background: '#0a0e17',
+                foreground: '#e2e8f0',
+                cursor: '#00d4ff',
+                selectionBackground: '#2d4a7c',
+                black: '#1e2936',
+                red: '#f07178',
+                green: '#9ccc65',
+                yellow: '#ffcb6b',
+                blue: '#82aaff',
+                magenta: '#c792ea',
+                cyan: '#89ddff',
+                white: '#eef2ff'
+            },
+            scrollback: 10000
+        });
+        
+        fitAddon = new FitAddon.FitAddon();
+        term.loadAddon(fitAddon);
+        
+        const terminalDiv = document.getElementById('terminal');
+        term.open(terminalDiv);
+        fitAddon.fit();
+        
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            if (fitAddon) fitAddon.fit();
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'resize',
+                    cols: term.cols,
+                    rows: term.rows
+                }));
+            }
+        });
+        
+        // Handle keyboard input
+        term.onData((data) => {
+            if (ws && ws.readyState === WebSocket.OPEN && isConnected) {
+                ws.send(data);
+            }
+        });
+        
+        // Welcome message
+        term.writeln('\x1b[1;36m╔══════════════════════════════════════════════════════╗\x1b[0m');
+        term.writeln('\x1b[1;36m║         WebSSH Client - Browser SSH Terminal          ║\x1b[0m');
+        term.writeln('\x1b[1;36m╚══════════════════════════════════════════════════════╝\x1b[0m');
+        term.writeln('');
+        term.writeln('\x1b[90m📡 Using free public SSH bridge (no setup required)\x1b[0m');
+        term.writeln('\x1b[90m🔐 Enter credentials above and click Connect SSH\x1b[0m');
+        term.writeln('');
+        term.writeln('\x1b[32m✓ Ready for connection...\x1b[0m');
+        term.writeln('');
+    }
+    
+    function connectSSH() {
+        if (isConnected) {
+            term.writeln('\x1b[33mAlready connected! Disconnect first.\x1b[0m');
+            return;
+        }
+        
+        const host = hostInput.value.trim();
+        const port = portInput.value.trim();
+        const username = usernameInput.value.trim();
+        const password = passwordInput.value;
+        const bridgeUrl = getBridgeUrl();
+        
+        if (!host) {
+            term.writeln('\x1b[31m✗ Error: Host is required\x1b[0m');
+            return;
+        }
+        
+        if (!bridgeUrl) {
+            term.writeln('\x1b[31m✗ Error: Please select or enter a bridge URL\x1b[0m');
+            return;
+        }
+        
+        updateStatus('connecting', 'Connecting to bridge...');
+        term.writeln(`\x1b[36m⟳ Connecting to bridge: ${bridgeUrl}\x1b[0m`);
+        term.writeln(`\x1b[36m⟳ Target SSH: ${username}@${host}:${port}\x1b[0m`);
+        
+        try {
+            ws = new WebSocket(bridgeUrl);
+            ws.binaryType = 'arraybuffer';
+            
+            ws.onopen = () => {
+                term.writeln('\x1b[32m✓ Bridge connected, authenticating...\x1b[0m');
+                
+                // Send authentication handshake (compatible with most WebSocket SSH bridges)
+                const authMsg = JSON.stringify({
+                    type: 'auth',
+                    host: host,
+                    port: parseInt(port),
+                    username: username,
+                    password: password,
+                    cols: term.cols,
+                    rows: term.rows
+                });
+                ws.send(authMsg);
+            };
+            
+            ws.onmessage = (event) => {
+                if (event.data instanceof ArrayBuffer) {
+                    // Binary data - write to terminal
+                    const text = decoder.decode(new Uint8Array(event.data));
+                    term.write(text);
+                } else if (typeof event.data === 'string') {
+                    try {
+                        const json = JSON.parse(event.data);
+                        if (json.type === 'ready') {
+                            isConnected = true;
+                            updateStatus('connected', `SSH: ${username}@${host}`);
+                            connectBtn.disabled = true;
+                            disconnectBtn.disabled = false;
+                            term.writeln('\x1b[32m✓ SSH connection established!\x1b[0m');
+                            term.writeln('\x1b[90m─────────────────────────────────────────────\x1b[0m');
+                        } else if (json.type === 'error') {
+                            term.writeln(`\x1b[31m✗ Bridge error: ${json.message || 'Authentication failed'}\x1b[0m`);
+                            closeConnection();
+                        } else if (json.data) {
+                            term.write(json.data);
+                        }
+                    } catch (e) {
+                        // Plain text output
+                        term.write(event.data);
+                    }
+                }
+            };
+            
+            ws.onerror = (error) => {
+                term.writeln('\x1b[31m✗ WebSocket error - Check bridge URL and network\x1b[0m');
+                term.writeln('\x1b[33m💡 Tip: The free bridge might be rate-limited. Try local bridge with websocat\x1b[0m');
+                closeConnection();
+            };
+            
+            ws.onclose = () => {
+                if (isConnected) {
+                    term.writeln('\x1b[33m⚠ SSH session ended\x1b[0m');
+                }
+                closeConnection();
+            };
+            
+        } catch (error) {
+            term.writeln(`\x1b[31m✗ Connection error: ${error.message}\x1b[0m`);
+            closeConnection();
+        }
+    }
+    
+    function disconnect() {
+        if (ws) {
+            term.writeln('\x1b[33m[System] Disconnecting...\x1b[0m');
+            closeConnection();
+        } else {
+            updateStatus('disconnected', 'Disconnected');
+            connectBtn.disabled = false;
+            disconnectBtn.disabled = true;
+        }
+    }
+    
+    // Event listeners
+    connectBtn.addEventListener('click', connectSSH);
+    disconnectBtn.addEventListener('click', disconnect);
+    clearBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (term) term.clear();
+    });
+    
+    // Initialize on load
+    window.addEventListener('load', () => {
+        initTerminal();
+        
+        // Resize observer for terminal container
+        const resizeObserver = new ResizeObserver(() => {
+            if (fitAddon && term) fitAddon.fit();
+        });
+        resizeObserver.observe(document.getElementById('terminal'));
+        
+        // Set default custom bridge placeholder
+        customBridgeInput.placeholder = "wss://your-bridge.com/ws";
+        
+        // Demo message
+        term.writeln('\x1b[90m💡 Quick Start:\x1b[0m');
+        term.writeln('\x1b[90m   1. Keep default test.rebex.net credentials\x1b[0m');
+        term.writeln('\x1b[90m   2. Click "Connect SSH" button above\x1b[0m');
+        term.writeln('\x1b[90m   3. You should see SSH login prompt\x1b[0m');
+        term.writeln('');
+    });
+</script>
+</body>
+</html>
